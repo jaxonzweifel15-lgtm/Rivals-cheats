@@ -514,7 +514,7 @@ end)
 local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
 
 local Window = Rayfield:CreateWindow({
-    Name = "Menu",
+    Name = "ESP & Aim Assist",
     LoadingTitle = "Loading...",
     LoadingSubtitle = "please wait",
     Theme = "Default",
