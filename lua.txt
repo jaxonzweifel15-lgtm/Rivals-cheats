@@ -514,10 +514,10 @@ end)
 local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
 
 local Window = Rayfield:CreateWindow({
-    Name = "ESP & Aim Assist",
-    LoadingTitle = "Loading...",
-    LoadingSubtitle = "please wait",
-    Theme = "Default",
+    Name = "Op rivals aimbot,etc",
+    LoadingTitle = "This script is by jaxon",
+    LoadingSubtitle = "please wait the script is loading. . .",
+    Theme = "Ocean",
     DisableRayfieldPrompts = false,
     DisableBuildWarnings = false,
     ConfigurationSaving = { Enabled = false },
@@ -598,7 +598,7 @@ MiscTab:CreateButton({
 })
 
 Rayfield:Notify({
-    Title   = "Loaded",
+    Title   = "Loaded have fun!",
     Content = "Hold RMB to activate aim assist.",
     Duration= 5,
     Image   = 4483362458,
