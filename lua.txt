@@ -514,9 +514,9 @@ end)
 local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
 
 local Window = Rayfield:CreateWindow({
-    Name = "Op rivals aimbot,etc",
-    LoadingTitle = "This script is by jaxon",
-    LoadingSubtitle = "please wait the script is loading. . .",
+    Name = "Nova hub",
+    LoadingTitle = "This script is by the nova team",
+    LoadingSubtitle = "please wait the script is loading...",
     Theme = "Ocean",
     DisableRayfieldPrompts = false,
     DisableBuildWarnings = false,
@@ -558,7 +558,7 @@ ExtrasTab:CreateSlider({ Name="Tracer Thickness", Range={1,5}, Increment=1, Suff
 -- ── Aim Assist Tab ──
 local AimTab = Window:CreateTab("Aim Assist", 4483362458)
 
-AimTab:CreateToggle({ Name="Enable Aim Assist",     CurrentValue=true,                         Flag="AIM_Enabled",   Callback=function(v) AIM_SETTINGS.Enabled=v end })
+AimTab:CreateToggle({ Name="Enable Aimbot",     CurrentValue=true,                         Flag="AIM_Enabled",   Callback=function(v) AIM_SETTINGS.Enabled=v end })
 AimTab:CreateDropdown({ Name="Aim Mode", Options={"Silent","LockOn"}, CurrentOption={AIM_SETTINGS.Mode}, Flag="AIM_Mode", Callback=function(v)
     AIM_SETTINGS.Mode = v[1]
     lockedTarget = nil
@@ -592,14 +592,14 @@ MiscTab:CreateButton({
             TeleportService:Teleport(placeId, localPlayer)
         end)
         if not success then
-            Rayfield:Notify({ Title="Rejoin Failed", Content=tostring(err), Duration=4, Image=4483362458 })
+            Rayfield:Notify({ Title="Rejoin Failed try again.", Content=tostring(err), Duration=4, Image=4483362458 })
         end
     end,
 })
 
 Rayfield:Notify({
     Title   = "Loaded have fun!",
-    Content = "Hold RMB to activate aim assist.",
+    Content = "Have fun using Nova hubs script!",
     Duration= 5,
     Image   = 4483362458,
 })
