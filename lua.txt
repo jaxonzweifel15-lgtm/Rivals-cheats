@@ -1,605 +1,836 @@
-local Players    = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local CoreGui    = game:GetService("CoreGui")
-local localPlayer = Players.LocalPlayer
-local camera      = workspace.CurrentCamera
+local executor_used = tostring(identifyexecutor())
+if executor_used == "Synapse Z" then
+    -- vars
+    local visuals_enabled = false
+    local show_boxes_enabled = false
+    local show_tracers_enabled = false
+    local show_names_enabled = false
+    local show_skeleton_enabled = false
+    local show_view_line_enabled = false
+    local aimbot_enabled = false
+    local aimbot_fov_size = 50
+    local aimbot_aim_part = "Head"
+    local aimbot_keybind = Enum.UserInputType.MouseButton2
+    local aimbot_smoothness = 0
+    local show_fov = false
+    local aimbot_right_click = false
+    local aimbot_smoothness_enabled = false
+    local aimbot_prediction_enabled = false
+    local aimbot_prediction_strength_x = 0
+    local aimbot_prediction_strength_y = 0
+    local aimbot_sticky_aim_enabled = false
+    local user_input_service = game:GetService("UserInputService")
+    local locked_target = nil
+    local players_service = game:GetService("Players")
+    local run_service = game:GetService("RunService")
+    local visual_elements = {}
+    local tp_behind_offset = 0
+    local tp_behind_height = 6
+    local teleporting = false
+    local speed_multiplier = 0
+    local speed_modifier_enabled = false
 
--- ══════════════════════════════════════════
---  ESP SETTINGS
--- ══════════════════════════════════════════
-local ESP_SETTINGS = {
-    Enabled         = true,
-    ShowBox         = true,
-    ShowName        = true,
-    ShowHealth      = true,
-    ShowDistance    = false,
-    ShowSkeletons   = false,
-    ShowTracer      = false,
-    ShowChams       = false,
-    TeamCheck       = false,
-    WallCheck       = false,
-    UseTeamColor    = true,
-    BoxColor        = Color3.fromRGB(0, 255, 0),
-    BoxOutlineColor = Color3.fromRGB(0, 0, 0),
-    NameColor       = Color3.fromRGB(255, 255, 255),
-    TracerColor     = Color3.fromRGB(255, 255, 255),
-    TracerThickness = 2,
-    TracerPosition  = "Bottom",
-    BoxType         = "2D",
-}
+    function init_visuals(player)
+        if not visuals_enabled then
+            return
+        end
+        if player == players_service.LocalPlayer then
+            return
+        end
 
-local bones = {
-    {"Head","UpperTorso"},
-    {"UpperTorso","RightUpperArm"},{"RightUpperArm","RightLowerArm"},{"RightLowerArm","RightHand"},
-    {"UpperTorso","LeftUpperArm"}, {"LeftUpperArm","LeftLowerArm"}, {"LeftLowerArm","LeftHand"},
-    {"UpperTorso","LowerTorso"},
-    {"LowerTorso","RightUpperLeg"},{"RightUpperLeg","RightLowerLeg"},{"RightLowerLeg","RightFoot"},
-    {"LowerTorso","LeftUpperLeg"}, {"LeftUpperLeg","LeftLowerLeg"}, {"LeftLowerLeg","LeftFoot"},
-}
+        local character = player.Character or player.CharacterAdded:Wait()
+        local humanoid_root_part = character:WaitForChild("HumanoidRootPart")
 
--- ══════════════════════════════════════════
---  HELPERS
--- ══════════════════════════════════════════
-local function newDrawing(class, props)
-    local d = Drawing.new(class)
-    for k, v in pairs(props) do d[k] = v end
-    return d
-end
+        local box_visual = Drawing.new("Square")
+        box_visual.Color = Color3.fromRGB(255, 255, 255)
+        box_visual.Thickness = 2
+        box_visual.Transparency = 1
+        box_visual.Filled = false
 
-local function getPlayerColor(plr)
-    if not ESP_SETTINGS.UseTeamColor then return ESP_SETTINGS.BoxColor end
-    local c = plr.Team and plr.Team.TeamColor.Color or Color3.fromRGB(0, 255, 0)
-    if c == Color3.new(1, 1, 1) then c = Color3.fromRGB(0, 255, 0) end
-    return c
-end
+        local tracer_visual = Drawing.new("Line")
+        tracer_visual.Color = Color3.fromRGB(255, 255, 255)
+        tracer_visual.Thickness = 1
+        tracer_visual.Transparency = 1
 
-local function shouldShow(plr)
-    if not ESP_SETTINGS.Enabled then return false end
-    if ESP_SETTINGS.TeamCheck and localPlayer.Team and plr.Team then
-        if localPlayer.Team == plr.Team then return false end
-    end
-    return true
-end
+        local name_visual = Drawing.new("Text")
+        name_visual.Text = player.Name
+        name_visual.Color = Color3.fromRGB(255, 255, 255)
+        name_visual.Size = 20
+        name_visual.Center = true
+        name_visual.Outline = true
+        name_visual.Transparency = 1
 
-local function behindWall(plr)
-    local char = plr.Character
-    if not char then return false end
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return false end
-    local origin = camera.CFrame.Position
-    local dir    = hrp.Position - origin
-    local ray    = Ray.new(origin, dir.Unit * dir.Magnitude)
-    local hit    = workspace:FindPartOnRayWithIgnoreList(ray, {localPlayer.Character, char})
-    return hit ~= nil
-end
+        local skeleton_lines = {}
+        for i = 1, 6 do
+            local line = Drawing.new("Line")
+            line.Color = Color3.fromRGB(255, 255, 255)
+            line.Thickness = 2.5
+            line.Transparency = 1
+            table.insert(skeleton_lines, line)
+        end
 
--- ══════════════════════════════════════════
---  PER-PLAYER ESP CACHE
--- ══════════════════════════════════════════
-local cache = {}
+        local view_line = Drawing.new("Line")
+        view_line.Color = Color3.fromRGB(255, 255, 255)
+        view_line.Thickness = 2.5
+        view_line.Transparency = 1
 
-local function createPlayerEsp(plr)
-    local e = {}
-    e.box        = newDrawing("Square", {Color=ESP_SETTINGS.BoxColor, Thickness=2, Filled=false, Visible=false})
-    e.boxOutline = newDrawing("Square", {Color=Color3.new(0,0,0),     Thickness=4, Filled=false, Visible=false})
-    e.boxLines   = {}
-    e.name       = newDrawing("Text",   {Color=Color3.new(1,1,1), Outline=true, Center=true, Size=14, Visible=false})
-    e.healthBg   = newDrawing("Square", {Color=Color3.new(0,0,0), Filled=true,  Thickness=1,  Visible=false})
-    e.healthFill = newDrawing("Square", {Color=Color3.fromRGB(0,255,0), Filled=true, Thickness=1, Visible=false})
-    e.distance   = newDrawing("Text",   {Color=Color3.new(1,1,1), Outline=true, Center=true, Size=12, Visible=false})
-    e.tracer     = newDrawing("Line",   {Color=ESP_SETTINGS.TracerColor, Thickness=2, Transparency=1, Visible=false})
-    e.skeleton   = {}
-    e.highlight  = nil
-    cache[plr]   = e
-end
+        visual_elements[player] = {
+            box = box_visual,
+            tracer = tracer_visual,
+            name = name_visual,
+            skeleton = skeleton_lines,
+            view_line = view_line
+        }
 
-local function destroyPlayerEsp(plr)
-    local e = cache[plr]
-    if not e then return end
-    pcall(function()
-        e.box:Remove()        e.boxOutline:Remove()
-        e.name:Remove()       e.healthBg:Remove()
-        e.healthFill:Remove() e.distance:Remove()
-        e.tracer:Remove()
-        for _, l in ipairs(e.boxLines)  do l:Remove() end
-        for _, ld in ipairs(e.skeleton) do ld[1]:Remove() end
-        if e.highlight then e.highlight:Destroy() end
-    end)
-    cache[plr] = nil
-end
-
-local function hidePlayerEsp(plr)
-    local e = cache[plr]
-    if not e then return end
-    pcall(function()
-        e.box.Visible        = false
-        e.boxOutline.Visible = false
-        e.name.Visible       = false
-        e.healthBg.Visible   = false
-        e.healthFill.Visible = false
-        e.distance.Visible   = false
-        e.tracer.Visible     = false
-        for _, l  in ipairs(e.boxLines)  do l.Visible = false end
-        for _, ld in ipairs(e.skeleton)  do ld[1].Visible = false end
-        if e.highlight then e.highlight.Enabled = false end
-    end)
-end
-
--- ══════════════════════════════════════════
---  CHAMS
--- ══════════════════════════════════════════
-local function addHighlight(plr)
-    local e = cache[plr]
-    if not e or e.highlight then return end
-    if not plr.Character then return end
-    local h = Instance.new("Highlight")
-    h.Name                = "ESPHighlight"
-    h.Adornee             = plr.Character
-    h.FillColor           = getPlayerColor(plr)
-    h.OutlineColor        = Color3.new(0, 0, 0)
-    h.FillTransparency    = 0.5
-    h.OutlineTransparency = 0
-    h.Parent              = CoreGui
-    e.highlight           = h
-end
-
--- ══════════════════════════════════════════
---  MAIN UPDATE
--- ══════════════════════════════════════════
-local function updateEsp()
-    local vp = camera.ViewportSize
-
-    for plr, e in pairs(cache) do
-        pcall(function()
-            if not shouldShow(plr)                           then hidePlayerEsp(plr) return end
-            local char = plr.Character
-            if not char                                      then hidePlayerEsp(plr) return end
-            local hrp      = char:FindFirstChild("HumanoidRootPart")
-            local head     = char:FindFirstChild("Head")
-            local humanoid = char:FindFirstChildOfClass("Humanoid")
-            if not hrp or not head or not humanoid           then hidePlayerEsp(plr) return end
-            if humanoid.Health <= 0                          then hidePlayerEsp(plr) return end
-            if ESP_SETTINGS.WallCheck and behindWall(plr)   then hidePlayerEsp(plr) return end
-
-            -- screen position & visibility
-            local rootScreen = camera:WorldToViewportPoint(hrp.Position)
-            if rootScreen.Z <= 0                             then hidePlayerEsp(plr) return end
-            if rootScreen.X < -150 or rootScreen.X > vp.X + 150
-            or rootScreen.Y < -150 or rootScreen.Y > vp.Y + 150 then
-                hidePlayerEsp(plr) return
+        local function update_visuals()
+            if not player.Character or not player.Character:FindFirstChild("HumanoidRootPart") then
+                box_visual.Visible = false
+                tracer_visual.Visible = false
+                name_visual.Visible = false
+                for _, line in pairs(skeleton_lines) do
+                    line.Visible = false
+                end
+                view_line.Visible = false
+                return
             end
-
-            -- distance-based sizing (matches reference script)
-            local dist  = math.clamp(rootScreen.Z, 0.1, 2000)
-            local sizeY = math.clamp((1500 / dist) * 1.3, 10, 800)
-            local sizeX = sizeY * 0.6
-            local bpX   = math.floor(rootScreen.X - sizeX / 2)
-            local bpY   = math.floor(rootScreen.Y - sizeY / 2)
-            local boxPos  = Vector2.new(bpX, bpY)
-            local boxSize = Vector2.new(math.floor(sizeX), math.floor(sizeY))
-
-            local color = getPlayerColor(plr)
-
-            -- ── CHAMS ──
-            if ESP_SETTINGS.ShowChams then
-                if not e.highlight then addHighlight(plr) end
-                if e.highlight then
-                    e.highlight.Adornee   = char
-                    e.highlight.FillColor = color
-                    e.highlight.Enabled   = true
+        
+            if not visuals_enabled then
+                box_visual.Visible = false
+                tracer_visual.Visible = false
+                name_visual.Visible = false
+                for _, line in pairs(skeleton_lines) do
+                    line.Visible = false
+                end
+                view_line.Visible = false
+                return
+            end
+        
+            local hrp_position, on_screen = workspace.CurrentCamera:WorldToViewportPoint(humanoid_root_part.Position)
+            if on_screen then
+                local top = workspace.CurrentCamera:WorldToViewportPoint(humanoid_root_part.Position + Vector3.new(0, 3, 0))
+                local bottom = workspace.CurrentCamera:WorldToViewportPoint(humanoid_root_part.Position - Vector3.new(0, 3, 0))
+                local size = Vector2.new(math.abs(top.X - bottom.X) * 1.5, math.abs(top.Y - bottom.Y) * 1.5)
+        
+                if show_boxes_enabled then
+                    box_visual.Size = size
+                    box_visual.Position = Vector2.new(hrp_position.X - size.X / 2, hrp_position.Y - size.Y / 2)
+                    box_visual.Visible = true
+                else
+                    box_visual.Visible = false
+                end
+        
+                if show_tracers_enabled then
+                    tracer_visual.From = Vector2.new(workspace.CurrentCamera.ViewportSize.X / 2, workspace.CurrentCamera.ViewportSize.Y)
+                    tracer_visual.To = Vector2.new(hrp_position.X, hrp_position.Y)
+                    tracer_visual.Visible = true
+                else
+                    tracer_visual.Visible = false
+                end
+        
+                if show_names_enabled then
+                    name_visual.Position = Vector2.new(hrp_position.X, hrp_position.Y - size.Y / 2 - 20)
+                    name_visual.Visible = true
+                else
+                    name_visual.Visible = false
+                end
+        
+                if show_view_line_enabled and player.Character:FindFirstChild("Head") then
+                    local head = player.Character:FindFirstChild("Head")
+                    local head_pos = workspace.CurrentCamera:WorldToViewportPoint(head.Position)
+                    local forward_vector = player.Character.HumanoidRootPart.CFrame.LookVector * 2
+                    local view_point = head.Position + forward_vector
+                    local view_pos = workspace.CurrentCamera:WorldToViewportPoint(view_point)
+        
+                    view_line.From = Vector2.new(head_pos.X, head_pos.Y)
+                    view_line.To = Vector2.new(view_pos.X, view_pos.Y)
+                    view_line.Visible = true
+                else
+                    view_line.Visible = false
+                end
+        
+                if show_skeleton_enabled and player.Character then
+                    local parts = {
+                        head = player.Character:FindFirstChild("Head"),
+                        left_arm = player.Character:FindFirstChild("LeftUpperArm"),
+                        right_arm = player.Character:FindFirstChild("RightUpperArm"),
+                        left_leg = player.Character:FindFirstChild("LeftUpperLeg"),
+                        right_leg = player.Character:FindFirstChild("RightUpperLeg"),
+                        torso = player.Character:FindFirstChild("Torso") or player.Character:FindFirstChild("UpperTorso")
+                    }
+        
+                    if parts.head and parts.torso then
+                        local head_pos = workspace.CurrentCamera:WorldToViewportPoint(parts.head.Position)
+                        local torso_pos = workspace.CurrentCamera:WorldToViewportPoint(parts.torso.Position)
+        
+                        skeleton_lines[1].From = Vector2.new(head_pos.X, head_pos.Y)
+                        skeleton_lines[1].To = Vector2.new(torso_pos.X, torso_pos.Y)
+                        skeleton_lines[1].Visible = true
+        
+                        if parts.left_arm then
+                            local left_arm_pos = workspace.CurrentCamera:WorldToViewportPoint(parts.left_arm.Position)
+                            skeleton_lines[2].From = Vector2.new(torso_pos.X, torso_pos.Y)
+                            skeleton_lines[2].To = Vector2.new(left_arm_pos.X, left_arm_pos.Y)
+                            skeleton_lines[2].Visible = true
+                        else
+                            skeleton_lines[2].Visible = false
+                        end
+        
+                        if parts.right_arm then
+                            local right_arm_pos = workspace.CurrentCamera:WorldToViewportPoint(parts.right_arm.Position)
+                            skeleton_lines[3].From = Vector2.new(torso_pos.X, torso_pos.Y)
+                            skeleton_lines[3].To = Vector2.new(right_arm_pos.X, right_arm_pos.Y)
+                            skeleton_lines[3].Visible = true
+                        else
+                            skeleton_lines[3].Visible = false
+                        end
+        
+                        if parts.left_leg then
+                            local left_leg_pos = workspace.CurrentCamera:WorldToViewportPoint(parts.left_leg.Position)
+                            skeleton_lines[4].From = Vector2.new(torso_pos.X, torso_pos.Y)
+                            skeleton_lines[4].To = Vector2.new(left_leg_pos.X, left_leg_pos.Y)
+                            skeleton_lines[4].Visible = true
+                        else
+                            skeleton_lines[4].Visible = false
+                        end
+        
+                        if parts.right_leg then
+                            local right_leg_pos = workspace.CurrentCamera:WorldToViewportPoint(parts.right_leg.Position)
+                            skeleton_lines[5].From = Vector2.new(torso_pos.X, torso_pos.Y)
+                            skeleton_lines[5].To = Vector2.new(right_leg_pos.X, right_leg_pos.Y)
+                            skeleton_lines[5].Visible = true
+                        else
+                            skeleton_lines[5].Visible = false
+                        end
+                    end
+                else
+                    for _, line in pairs(skeleton_lines) do
+                        line.Visible = false
+                    end
                 end
             else
-                if e.highlight then e.highlight.Enabled = false end
+                box_visual.Visible = false
+                tracer_visual.Visible = false
+                name_visual.Visible = false
+                for _, line in pairs(skeleton_lines) do
+                    line.Visible = false
+                end
+                view_line.Visible = false
             end
+        end
+        
 
-            -- ── BOX ──
-            if ESP_SETTINGS.ShowBox then
-                if ESP_SETTINGS.BoxType == "2D" then
-                    for _, l in ipairs(e.boxLines) do pcall(function() l:Remove() end) end
-                    e.boxLines = {}
+        run_service.RenderStepped:Connect(update_visuals)
+    end
 
-                    e.boxOutline.Size     = boxSize + Vector2.new(2, 2)
-                    e.boxOutline.Position = boxPos  - Vector2.new(1, 1)
-                    e.boxOutline.Color    = ESP_SETTINGS.BoxOutlineColor
-                    e.boxOutline.Visible  = true
+    function remove_visuals(player)
+        if visual_elements[player] then
+            visual_elements[player].box:Remove()
+            visual_elements[player].tracer:Remove()
+            visual_elements[player].name:Remove()
+            visual_elements[player] = nil
+        end
+    end
 
-                    e.box.Size     = boxSize
-                    e.box.Position = boxPos
-                    e.box.Color    = color
-                    e.box.Visible  = true
+    function add_visuals(player)
+        player.CharacterAdded:Connect(
+            function()
+                init_visuals(player)
+            end
+        )
+        player.CharacterRemoving:Connect(
+            function()
+                remove_visuals(player)
+            end
+        )
+        if player.Character then
+            init_visuals(player)
+        end
+    end
 
-                elseif ESP_SETTINGS.BoxType == "Corner Box Esp" then
-                    e.box.Visible        = false
-                    e.boxOutline.Visible = false
+    players_service.PlayerAdded:Connect(add_visuals)
 
-                    if #e.boxLines ~= 16 then
-                        for _, l in ipairs(e.boxLines) do pcall(function() l:Remove() end) end
-                        e.boxLines = {}
-                        for i = 1, 16 do
-                            e.boxLines[i] = newDrawing("Line", {Thickness=1, Color=color, Transparency=1, Visible=false})
+    for _, player in pairs(players_service:GetPlayers()) do
+        add_visuals(player)
+    end
+
+    function toggle_visuals(state)
+        visuals_enabled = state
+        if not state then
+            for _, player in pairs(players_service:GetPlayers()) do
+                remove_visuals(player)
+            end
+        else
+            for _, player in pairs(players_service:GetPlayers()) do
+                if player.Character then
+                    init_visuals(player)
+                end
+            end
+        end
+    end
+
+    -- aimbot shit
+    function aimbot()
+        if not aimbot_enabled or not aimbot_keybind then
+            return
+        end
+
+        -- checking for keycode or a mousebutton 
+        if aimbot_keybind == Enum.UserInputType.MouseButton2 then
+            if not user_input_service:IsMouseButtonPressed(aimbot_keybind) then
+                locked_target = nil
+                return
+            end
+        else
+            if not user_input_service:IsKeyDown(aimbot_keybind) then
+                locked_target = nil
+                return
+            end
+        end
+
+
+        local camera = workspace.CurrentCamera
+        local mouse = players_service.LocalPlayer:GetMouse()
+
+        if locked_target and aimbot_sticky_aim_enabled then
+            if locked_target.Character and locked_target.Character:FindFirstChild(aimbot_aim_part) then
+                local part = locked_target.Character[aimbot_aim_part]
+                local predicted_position = part.Position
+                if aimbot_prediction_enabled then
+                    local velocity = locked_target.Character.HumanoidRootPart.Velocity
+                    predicted_position =
+                        part.Position +
+                        Vector3.new(
+                            velocity.X * aimbot_prediction_strength_x * 0.1,
+                            velocity.Y * aimbot_prediction_strength_y * 0.1,
+                            0
+                        )
+                end
+                local screen_pos = camera:WorldToViewportPoint(predicted_position)
+                local target = Vector2.new(screen_pos.X, screen_pos.Y)
+                local screen_center = Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
+                local move = target - screen_center
+
+                if aimbot_smoothness_enabled then
+                    local move_step = move / (aimbot_smoothness + 1)
+                    mousemoverel(move_step.X, move_step.Y)
+                else
+                    mousemoverel(move.X, move.Y)
+                end
+                return
+            else
+                locked_target = nil
+            end
+        end
+
+        local closest_player = nil
+        local closest_distance = aimbot_fov_size
+
+        for _, player in pairs(players_service:GetPlayers()) do
+            if
+                player ~= players_service.LocalPlayer and player.Character and
+                    player.Character:FindFirstChild(aimbot_aim_part)
+             then
+                local part = player.Character[aimbot_aim_part]
+                local predicted_position = part.Position
+                if aimbot_prediction_enabled then
+                    local velocity = player.Character.HumanoidRootPart.Velocity
+                    predicted_position =
+                        part.Position +
+                        Vector3.new(
+                            velocity.X * aimbot_prediction_strength_x * 0.1,
+                            velocity.Y * aimbot_prediction_strength_y * 0.1,
+                            0
+                        )
+                end
+                local screen_pos, on_screen = camera:WorldToViewportPoint(predicted_position)
+                if on_screen then
+                    local distance =
+                        (Vector2.new(screen_pos.X, screen_pos.Y) -
+                        Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)).magnitude
+                    if distance < closest_distance then
+                        closest_distance = distance
+                        closest_player = player
+                    end
+                end
+            end
+        end
+
+        if closest_player then
+            locked_target = closest_player
+            local part = closest_player.Character[aimbot_aim_part]
+            local predicted_position = part.Position
+            if aimbot_prediction_enabled then
+                local velocity = closest_player.Character.HumanoidRootPart.Velocity
+                predicted_position =
+                    part.Position +
+                    Vector3.new(
+                        velocity.X * aimbot_prediction_strength_x * 0.1,
+                        velocity.Y * aimbot_prediction_strength_y * 0.1,
+                        0
+                    )
+            end
+            local screen_pos = camera:WorldToViewportPoint(predicted_position)
+            local target = Vector2.new(screen_pos.X, screen_pos.Y)
+            local screen_center = Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
+            local move = target - screen_center
+
+            if aimbot_smoothness_enabled then
+                local move_step = move / (aimbot_smoothness + 1)
+                mousemoverel(move_step.X, move_step.Y)
+            else
+                mousemoverel(move.X, move.Y)
+            end
+        end
+    end
+
+    run_service.RenderStepped:Connect(aimbot)
+
+    local fov_circle = Drawing.new("Circle")
+    fov_circle.Color = Color3.fromRGB(255, 255, 255)
+    fov_circle.Thickness = 1
+    fov_circle.Transparency = 1
+    fov_circle.Filled = false
+
+    function update_fov_circle()
+        if show_fov then
+            local camera = workspace.CurrentCamera
+            local mouse_pos = user_input_service:GetMouseLocation()
+            fov_circle.Radius = aimbot_fov_size
+            fov_circle.Position = Vector2.new(mouse_pos.X, mouse_pos.Y)
+            fov_circle.Visible = true
+        else
+            fov_circle.Visible = false
+        end
+    end
+
+    run_service.RenderStepped:Connect(update_fov_circle)
+
+    -- janky but works
+    function string_to_enum(string)
+        local newstring = string:gsub("Enum.KeyCode.","")
+        return Enum.KeyCode[newstring]
+    end 
+
+    local function save_config(path)
+        
+        local config = {
+            visuals_enabled = visuals_enabled,
+            show_boxes_enabled = show_boxes_enabled,
+            show_tracers_enabled = show_tracers_enabled,
+            show_names_enabled = show_names_enabled,
+            show_skeleton_enabled = show_skeleton_enabled,
+            show_view_line_enabled = show_view_line_enabled,
+            aimbot_enabled = aimbot_enabled,
+            aimbot_fov_size = aimbot_fov_size,
+            aimbot_aim_part = aimbot_aim_part,
+            aimbot_smoothness = aimbot_smoothness,
+            show_fov = show_fov,
+            aimbot_keybind = tostring(aimbot_keybind), -- json cant handle enums :/ (thanks gaps)
+            aimbot_smoothness_enabled = aimbot_smoothness_enabled,
+            aimbot_prediction_enabled = aimbot_prediction_enabled,
+            aimbot_prediction_strength_x = aimbot_prediction_strength_x,
+            aimbot_prediction_strength_y = aimbot_prediction_strength_y,
+            aimbot_sticky_aim_enabled = aimbot_sticky_aim_enabled
+        }
+        print("saving..",aimbot_keybind)
+        local config_string = game:GetService("HttpService"):JSONEncode(config)
+        writefile(path, config_string)
+    end
+
+    local function load_config(path)
+        if isfile(path) then
+            local config_string = readfile(path)
+            local config = game:GetService("HttpService"):JSONDecode(config_string)
+            visuals_enabled = config.visuals_enabled
+            show_boxes_enabled = config.show_boxes_enabled
+            show_tracers_enabled = config.show_tracers_enabled
+            show_names_enabled = config.show_names_enabled
+            show_skeleton_enabled = config.show_skeleton_enabled
+            show_view_line_enabled = config.show_view_line_enabled
+            aimbot_enabled = config.aimbot_enabled
+            aimbot_fov_size = config.aimbot_fov_size
+            aimbot_aim_part = config.aimbot_aim_part
+            aimbot_smoothness = config.aimbot_smoothness
+            show_fov = config.show_fov
+            aimbot_keybind = string_to_enum(config.aimbot_keybind)
+            aimbot_smoothness_enabled = config.aimbot_smoothness_enabled
+            aimbot_prediction_enabled = config.aimbot_prediction_enabled
+            aimbot_prediction_strength_x = config.aimbot_prediction_strength_x
+            aimbot_prediction_strength_y = config.aimbot_prediction_strength_y
+            aimbot_sticky_aim_enabled = config.aimbot_sticky_aim_enabled
+            toggle_visuals(visuals_enabled)
+            --toggle_aimbot(aimbot_enabled) -- useless
+        end
+    end
+
+    local function loop_behind(target_player)
+        teleporting = true
+        local player = players_service.LocalPlayer
+    
+        while teleporting do
+            local target_character = target_player.Character
+            local target_humanoid_root_part = target_character and target_character:FindFirstChild("HumanoidRootPart")
+            local player_character = player.Character
+            local player_humanoid_root_part = player_character and player_character:FindFirstChild("HumanoidRootPart")
+    
+            if player_humanoid_root_part and target_humanoid_root_part then
+                local target_cframe = target_humanoid_root_part.CFrame
+                local target_look_vector = target_cframe.LookVector
+                local target_position = target_cframe.Position
+                local new_position =
+                    target_position - (target_look_vector * tp_behind_offset) + Vector3.new(0, tp_behind_height, 0)
+                player_humanoid_root_part.CFrame = CFrame.new(new_position, new_position + target_look_vector)
+            end
+    
+            task.wait()
+        end
+    end
+
+    -- noclip code credit to https://scriptblox.com/script/Universal-Script-Noclip-5473
+    local Noclip = nil
+    local Clip = nil
+    
+    function noclip()
+        Clip = false
+        local function Nocl()
+            if Clip == false and players_service.LocalPlayer.Character ~= nil then
+                for _,v in pairs(players_service.LocalPlayer.Character:GetDescendants()) do
+                    if v:IsA('BasePart') and v.CanCollide and v.Name ~= floatName then
+                        v.CanCollide = false
+                    end
+                end
+            end
+            wait(0.21) -- basic optimization
+        end
+        Noclip = game:GetService('RunService').Stepped:Connect(Nocl)
+    end
+    
+    function clip()
+        if Noclip then Noclip:Disconnect() end
+        Clip = true
+    end
+
+    -- fluent lib stuff
+    local Fluent =
+        loadstring(game:HttpGet("https://github.com/dawid-scripts/Fluent/releases/latest/download/main.lua"))()
+
+    -- creating window & tabs
+    local Window =
+        Fluent:CreateWindow(
+        {
+            Title = "Disrupt",
+            SubTitle = "   v0.8",
+            TabWidth = 160,
+            Size = UDim2.fromOffset(580, 460),
+            Acrylic = true, -- possible dtc, change to false if script gets dtc
+            Theme = "Dark",
+            MinimizeKey = Enum.KeyCode.LeftControl
+        }
+    )
+
+    local Tabs = {
+        aimbot_tab = Window:AddTab({Title = "Aimbot", Icon = ""}),
+        visuals_tab = Window:AddTab({Title = "Visuals", Icon = ""}),
+        player_tab = Window:AddTab({Title = "Player", Icon = ""}),
+        teleport_tab = Window:AddTab({Title = "Teleport", Icon = ""}),
+        config_tab = Window:AddTab({Title = "Configs", Icon = ""})
+    }
+
+    do
+        -- aimbot tab
+        local enable_aimbot_cb = Tabs.aimbot_tab:AddToggle("EnableAimbot", {Title = "Enable", Default = false})
+        enable_aimbot_cb:OnChanged(
+            function(value)
+                aimbot_enabled = value
+            end
+        )
+
+        local show_fov_cb = Tabs.aimbot_tab:AddToggle("ShowFovCheckbox", {Title = "Show FOV", Default = false})
+        show_fov_cb:OnChanged(
+            function(value)
+                show_fov = value
+            end
+        )
+
+        local smoothness_cb = Tabs.aimbot_tab:AddToggle("SmoothnessCheckbox", {Title = "Smoothness", Default = false})
+        smoothness_cb:OnChanged(
+            function(value)
+                aimbot_smoothness_enabled = value
+            end
+        )
+
+        local enable_prediction_cb =
+            Tabs.aimbot_tab:AddToggle("EnablePrediction", {Title = "Enable Prediction", Default = false})
+        enable_prediction_cb:OnChanged(
+            function(value)
+                aimbot_prediction_enabled = value
+            end
+        )
+
+        local sticky_aim_cb = Tabs.aimbot_tab:AddToggle("StickyAimCheckbox", {Title = "Sticky Aim", Default = false})
+        sticky_aim_cb:OnChanged(
+            function(value)
+                aimbot_sticky_aim_enabled = value
+            end
+        )
+
+        local aimbot_kb = Tabs.aimbot_tab:AddKeybind("Keybind", {
+            Title = "Keybind",
+            Mode = "Toggle",
+            Default = "MouseButton2",
+        
+            ChangedCallback = function(New)
+                -- kind of a shitty way to do it but this library is kinda terrible
+                if New == Enum.KeyCode.Unknown then
+                    aimbot_keybind = Enum.UserInputType.MouseButton2
+                else
+                    aimbot_keybind = New
+                end
+            end
+        })
+
+        local aim_at_dropdown =
+            Tabs.aimbot_tab:AddDropdown(
+            "AimPartDropDown",
+            {
+                Title = "Aim At",
+                Values = {"Head", "HumanoidRootPart"},
+                Multi = false,
+                Default = 1,
+                Callback = function(value)
+                    aimbot_aim_part = value
+                end
+            }
+        )
+    
+        local fov_size_slider =
+            Tabs.aimbot_tab:AddSlider(
+            "FovSizeSlider",
+            {
+                Title = "FOV Size",
+                Default = 50,
+                Min = 0,
+                Max = 100,
+                Rounding = 0,
+                Callback = function(value)
+                    aimbot_fov_size = value
+                end
+            }
+        )
+
+        local smoothness_slider =
+            Tabs.aimbot_tab:AddSlider(
+            "SmoothnessSlider",
+            {
+                Title = "Smoothness",
+                Default = 0,
+                Min = 0,
+                Max = 10,
+                Rounding = 1,
+                Callback = function(value)
+                    aimbot_smoothness = value
+                end
+            }
+        )
+
+        local prediction_strength_x_slider =
+            Tabs.aimbot_tab:AddSlider(
+            "PredictionStrengthXSlider",
+            {
+                Title = "Prediction Strength X",
+                Default = 0,
+                Min = 0,
+                Max = 1,
+                Rounding = 2,
+                Callback = function(value)
+                    aimbot_prediction_strength_x = value
+                end
+            }
+        )
+
+        local prediction_strength_y_slider =
+            Tabs.aimbot_tab:AddSlider(
+            "PredictionStrengthYSlider",
+            {
+                Title = "Prediction Strength Y",
+                Default = 0,
+                Min = 0,
+                Max = 1,
+                Rounding = 2,
+                Callback = function(value)
+                    aimbot_prediction_strength_y = value
+                end
+            }
+        )
+
+        -- visuals tab
+        local enable_visuals_cb = Tabs.visuals_tab:AddToggle("EnableVisuals", {Title = "Enable", Default = false})
+        enable_visuals_cb:OnChanged(
+            function(value)
+                toggle_visuals(value)
+            end
+        )
+
+        local enable_boxes_cb = Tabs.visuals_tab:AddToggle("EnableBoxes", {Title = "Boxes", Default = false})
+        enable_boxes_cb:OnChanged(
+            function(value)
+                show_boxes_enabled = value
+            end
+        )
+
+        local enable_tracers_cb = Tabs.visuals_tab:AddToggle("EnableTracers", {Title = "Tracers", Default = false})
+        enable_tracers_cb:OnChanged(
+            function(value)
+                show_tracers_enabled = value
+            end
+        )
+
+        local enable_names_cb = Tabs.visuals_tab:AddToggle("EnableNames", {Title = "Names", Default = false})
+        enable_names_cb:OnChanged(
+            function(value)
+                show_names_enabled = value
+            end
+        )
+
+        local skeleton_esp_cb = Tabs.visuals_tab:AddToggle("SkeletonESP", {Title = "Skeleton", Default = false})
+        skeleton_esp_cb:OnChanged(
+            function(value)
+                show_skeleton_enabled = value
+            end
+        )
+
+        local view_line_esp_cb = Tabs.visuals_tab:AddToggle("ViewLineESP", {Title = "View Line", Default = false})
+        view_line_esp_cb:OnChanged(
+            function(value)
+                show_view_line_enabled = value
+            end
+        )
+
+        -- config tab
+        local config_file_input =
+            Tabs.config_tab:AddInput(
+            "ConfigFileInput",
+            {
+                Title = "Config Path",
+                Default = "config.json",
+                Numeric = false,
+                Finished = false,
+                Callback = function(value)
+                    config_file_path = value
+                end
+            }
+        )
+
+        Tabs.config_tab:AddButton(
+            {
+                Title = "Save Config",
+                Callback = function()
+                    save_config(config_file_path or "config.json")
+                end
+            }
+        )
+
+        Tabs.config_tab:AddButton(
+            {
+                Title = "Load Config",
+                Callback = function()
+                    load_config(config_file_path or "config.json")
+                end
+            }
+        )
+
+        -- teleporting tab
+        local teleport_target_input =
+            Tabs.teleport_tab:AddInput(
+            "TargetNameInput",
+            {
+                Title = "Player Name",
+                Default = "",
+                Numeric = false,
+                Finished = true,
+                Callback = function(input_value)
+                    local input_value_lower = input_value
+                    local matching_player = nil
+
+                    -- matching name from input
+                    for _, player in ipairs(players_service:GetPlayers()) do
+                        local player_name = player.Name and player.Name or ""
+                        local player_display_name = player.DisplayName and player.DisplayName or ""
+
+                        if
+                            player_name:find(input_value_lower, 1, true) or
+                                player_display_name:find(input_value_lower, 1, true)
+                         then
+                            matching_player = player
+                            break
                         end
                     end
 
-                    local bl = e.boxLines
-                    local lw = math.floor(boxSize.X / 4)
-                    local lh = math.floor(boxSize.Y / 4)
-                    local x0, y0 = boxPos.X, boxPos.Y
-                    local x1, y1 = x0 + boxSize.X, y0 + boxSize.Y
-
-                    bl[1].From=Vector2.new(x0,y0)       bl[1].To=Vector2.new(x0+lw,y0)
-                    bl[2].From=Vector2.new(x0,y0)       bl[2].To=Vector2.new(x0,y0+lh)
-                    bl[3].From=Vector2.new(x1,y0)       bl[3].To=Vector2.new(x1-lw,y0)
-                    bl[4].From=Vector2.new(x1,y0)       bl[4].To=Vector2.new(x1,y0+lh)
-                    bl[5].From=Vector2.new(x0,y1)       bl[5].To=Vector2.new(x0+lw,y1)
-                    bl[6].From=Vector2.new(x0,y1)       bl[6].To=Vector2.new(x0,y1-lh)
-                    bl[7].From=Vector2.new(x1,y1)       bl[7].To=Vector2.new(x1-lw,y1)
-                    bl[8].From=Vector2.new(x1,y1)       bl[8].To=Vector2.new(x1,y1-lh)
-                    for i = 9, 16 do bl[i].Thickness=2  bl[i].Color=ESP_SETTINGS.BoxOutlineColor end
-                    bl[9].From=Vector2.new(x0+1,y0+1)   bl[9].To=Vector2.new(x0+lw,y0+1)
-                    bl[10].From=Vector2.new(x0+1,y0+1)  bl[10].To=Vector2.new(x0+1,y0+lh)
-                    bl[11].From=Vector2.new(x1-1,y0+1)  bl[11].To=Vector2.new(x1-lw,y0+1)
-                    bl[12].From=Vector2.new(x1-1,y0+1)  bl[12].To=Vector2.new(x1-1,y0+lh)
-                    bl[13].From=Vector2.new(x0+1,y1-1)  bl[13].To=Vector2.new(x0+lw,y1-1)
-                    bl[14].From=Vector2.new(x0+1,y1-1)  bl[14].To=Vector2.new(x0+1,y1-lh)
-                    bl[15].From=Vector2.new(x1-1,y1-1)  bl[15].To=Vector2.new(x1-lw,y1-1)
-                    bl[16].From=Vector2.new(x1-1,y1-1)  bl[16].To=Vector2.new(x1-1,y1-lh)
-                    for _, l in ipairs(bl) do l.Color=color l.Visible=true end
+                    selected_player = matching_player
                 end
-            else
-                e.box.Visible        = false
-                e.boxOutline.Visible = false
-                for _, l in ipairs(e.boxLines) do pcall(function() l:Remove() end) end
-                e.boxLines = {}
-            end
+            }
+        )
 
-            -- ── NAME ──
-            if ESP_SETTINGS.ShowName then
-                e.name.Text     = plr.Name
-                e.name.Color    = color
-                e.name.Position = Vector2.new(rootScreen.X, bpY - 18)
-                e.name.Visible  = true
-            else
-                e.name.Visible = false
-            end
-
-            -- ── HEALTH BAR (filled squares, like reference) ──
-            if ESP_SETTINGS.ShowHealth then
-                local hp    = math.clamp(humanoid.Health / humanoid.MaxHealth, 0, 1)
-                local barW  = 6
-                local barH  = boxSize.Y
-                local barX  = bpX - barW - 4
-                local barY  = bpY
-
-                e.healthBg.Size     = Vector2.new(barW + 2, barH + 2)
-                e.healthBg.Position = Vector2.new(barX - 1, barY - 1)
-                e.healthBg.Visible  = true
-
-                local fillH = math.max(1, math.floor(barH * hp))
-                e.healthFill.Size     = Vector2.new(barW, fillH)
-                e.healthFill.Position = Vector2.new(barX, barY + (barH - fillH))
-                e.healthFill.Color    = hp > 0.6 and Color3.fromRGB(0,255,0)
-                                     or hp > 0.3 and Color3.fromRGB(255,255,0)
-                                     or              Color3.fromRGB(255,0,0)
-                e.healthFill.Visible  = true
-            else
-                e.healthBg.Visible   = false
-                e.healthFill.Visible = false
-            end
-
-            -- ── DISTANCE ──
-            if ESP_SETTINGS.ShowDistance then
-                e.distance.Text     = string.format("%d studs", math.floor(dist))
-                e.distance.Position = Vector2.new(rootScreen.X, bpY + boxSize.Y + 4)
-                e.distance.Visible  = true
-            else
-                e.distance.Visible = false
-            end
-
-            -- ── SKELETON ──
-            if ESP_SETTINGS.ShowSkeletons then
-                if #e.skeleton == 0 then
-                    for _, bp in ipairs(bones) do
-                        if char:FindFirstChild(bp[1]) and char:FindFirstChild(bp[2]) then
-                            e.skeleton[#e.skeleton+1] = {
-                                newDrawing("Line",{Thickness=1,Color=color,Transparency=1,Visible=false}),
-                                bp[1], bp[2]
-                            }
-                        end
+        Tabs.teleport_tab:AddButton(
+            {
+                Title = "Loop Teleport To Player",
+                Callback = function()
+                    if selected_player then
+                        loop_behind(selected_player)
                     end
                 end
-                for _, ld in ipairs(e.skeleton) do
-                    local p = char:FindFirstChild(ld[2])
-                    local c = char:FindFirstChild(ld[3])
-                    if p and c then
-                        local ps = camera:WorldToViewportPoint(p.Position)
-                        local cs = camera:WorldToViewportPoint(c.Position)
-                        ld[1].From    = Vector2.new(ps.X, ps.Y)
-                        ld[1].To      = Vector2.new(cs.X, cs.Y)
-                        ld[1].Color   = color
-                        ld[1].Visible = true
-                    else
-                        ld[1].Visible = false
-                    end
+            }
+        )
+
+        Tabs.teleport_tab:AddButton(
+            {
+                Title = "Stop Teleporting To Player",
+                Callback = function()
+                    teleporting = false
                 end
-            else
-                for _, ld in ipairs(e.skeleton) do pcall(function() ld[1]:Remove() end) end
-                e.skeleton = {}
+            }
+        )
+
+        -- player tab
+        local enable_noclip_cb = Tabs.player_tab:AddToggle("EnableNoclip", {Title = "Noclip", Default = false})
+        enable_noclip_cb:OnChanged(
+            function(value)
+                if value then
+                    noclip()
+                else
+                    clip()
+                end
             end
+        )
 
-            -- ── TRACER ──
-            if ESP_SETTINGS.ShowTracer then
-                local tracerY = vp.Y
-                if ESP_SETTINGS.TracerPosition == "Top"    then tracerY = 0        end
-                if ESP_SETTINGS.TracerPosition == "Middle" then tracerY = vp.Y / 2 end
-                e.tracer.From      = Vector2.new(vp.X / 2, tracerY)
-                e.tracer.To        = Vector2.new(rootScreen.X, rootScreen.Y)
-                e.tracer.Color     = color
-                e.tracer.Thickness = ESP_SETTINGS.TracerThickness
-                e.tracer.Visible   = true
-            else
-                e.tracer.Visible = false
+        local enable_speed_cb = Tabs.player_tab:AddToggle("EnableFly", {Title = "Enable Speed", Default = false})
+        enable_speed_cb:OnChanged(
+            function(value)
+                speed_modifier_enabled = value
+                if speed_modifier_enabled then
+                    repeat
+                        players_service.LocalPlayer.Character.HumanoidRootPart.CFrame = players_service.LocalPlayer.Character.HumanoidRootPart.CFrame + players_service.LocalPlayer.Character.Humanoid.MoveDirection * speed_multiplier
+                        game:GetService("RunService").Stepped:wait()
+                    until not speed_modifier_enabled
+                end
             end
-        end)
+        )
+
+        local walkspeed_multi_slider =
+            Tabs.player_tab:AddSlider(
+            "WalkspeedSlider",
+            {
+                Title = "Walkspeed",
+                Default = 0,
+                Min = 0,
+                Max = 0.7,
+                Rounding = 1,
+                Callback = function(value)
+                    speed_multiplier = value
+                end
+            }
+        )
     end
+
+    Window:SelectTab(1)
 end
-
--- ══════════════════════════════════════════
---  PLAYER HOOKS
--- ══════════════════════════════════════════
-local function hookPlayer(plr)
-    plr.CharacterAdded:Connect(function()
-        task.wait(0.5)
-        local e = cache[plr]
-        if not e then return end
-        for _, ld in ipairs(e.skeleton) do pcall(function() ld[1]:Remove() end) end
-        e.skeleton = {}
-        if e.highlight then pcall(function() e.highlight:Destroy() end) e.highlight = nil end
-        if ESP_SETTINGS.ShowChams then addHighlight(plr) end
-    end)
-    plr.CharacterRemoving:Connect(function()
-        hidePlayerEsp(plr)
-    end)
-end
-
-for _, plr in ipairs(Players:GetPlayers()) do
-    if plr ~= localPlayer then
-        createPlayerEsp(plr)
-        hookPlayer(plr)
-    end
-end
-
-Players.PlayerAdded:Connect(function(plr)
-    if plr == localPlayer then return end
-    createPlayerEsp(plr)
-    hookPlayer(plr)
-end)
-
-Players.PlayerRemoving:Connect(function(plr)
-    pcall(function() destroyPlayerEsp(plr) end)
-end)
-
--- ESP runs every frame for maximum smoothness
-RunService.RenderStepped:Connect(updateEsp)
-
-
--- ══════════════════════════════════════════
---  AIM ASSIST MODULE
--- ══════════════════════════════════════════
-local UserInputService = game:GetService("UserInputService")
-
-local AIM_SETTINGS = {
-    Enabled         = true,
-    FOV             = 120,
-    Smoothness      = 5,
-    TargetPart      = "Head",
-    ShowFOV         = true,
-    FOVColor        = Color3.new(1, 1, 1),
-    TeamCheck       = false,
-    VisibilityCheck = false,
-    Prediction      = 0.1,
-    MaxSpeed        = 30,
-    Mode            = "Silent", -- "Silent" = mousemoverel, "LockOn" = hard camera lock
-}
-
-local fovCircle        = Drawing.new("Circle")
-fovCircle.Visible      = false
-fovCircle.Thickness    = 1
-fovCircle.Filled       = false
-fovCircle.NumSides     = 64
-fovCircle.Radius       = AIM_SETTINGS.FOV
-fovCircle.Color        = AIM_SETTINGS.FOVColor
-
-local partVelocityCache = {}
-local function getTargetVelocity(part)
-    local prev = partVelocityCache[part]
-    local now  = tick()
-    local vel  = Vector3.new()
-    if prev then
-        local dt = now - prev.time
-        if dt > 0 then vel = (part.Position - prev.pos) / dt end
-    end
-    partVelocityCache[part] = {pos = part.Position, time = now}
-    return vel
-end
-
-local function getClosestPlayer()
-    local closest, closestDist = nil, math.huge
-    local center = Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr == localPlayer then continue end
-        if AIM_SETTINGS.TeamCheck and plr.Team == localPlayer.Team then continue end
-        local char = plr.Character
-        if not char then continue end
-        local part = char:FindFirstChild(AIM_SETTINGS.TargetPart) or char:FindFirstChild("HumanoidRootPart")
-        if not part then continue end
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        if not hum or hum.Health <= 0 then continue end
-        if AIM_SETTINGS.VisibilityCheck then
-            local ray = Ray.new(camera.CFrame.Position, (part.Position - camera.CFrame.Position).Unit * 1000)
-            local hit = workspace:FindPartOnRayWithIgnoreList(ray, {localPlayer.Character, char})
-            if hit then continue end
-        end
-        local dist3D = (part.Position - camera.CFrame.Position).Magnitude
-        if dist3D > 500 then continue end
-        local sp, onSc = camera:WorldToViewportPoint(part.Position)
-        if not onSc then continue end
-        local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
-        if d < closestDist and d <= AIM_SETTINGS.FOV then
-            closestDist = d
-            closest     = plr
-        end
-    end
-    return closest
-end
-
-local lockedTarget = nil
-
-RunService.RenderStepped:Connect(function(dt)
-    fovCircle.Radius   = AIM_SETTINGS.FOV
-    fovCircle.Color    = AIM_SETTINGS.FOVColor
-    fovCircle.Position = Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
-    fovCircle.Visible  = AIM_SETTINGS.ShowFOV and AIM_SETTINGS.Enabled
-
-    if not AIM_SETTINGS.Enabled then lockedTarget = nil return end
-
-    local rmb = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
-    if not rmb then
-        lockedTarget = nil
-        return
-    end
-
-    -- pick target
-    local target
-    if AIM_SETTINGS.Mode == "LockOn" then
-        if lockedTarget then
-            local char = lockedTarget.Character
-            local hum  = char and char:FindFirstChildOfClass("Humanoid")
-            if not char or not hum or hum.Health <= 0 then lockedTarget = nil end
-        end
-        if not lockedTarget then lockedTarget = getClosestPlayer() end
-        target = lockedTarget
-    else
-        target = getClosestPlayer()
-    end
-
-    if not target then return end
-    local char = target.Character
-    if not char then return end
-    local part = char:FindFirstChild(AIM_SETTINGS.TargetPart) or char:FindFirstChild("HumanoidRootPart")
-    if not part then return end
-
-    local sp, onSc = camera:WorldToViewportPoint(part.Position)
-    if not onSc then return end
-
-    local dx = sp.X - camera.ViewportSize.X / 2
-    local dy = sp.Y - camera.ViewportSize.Y / 2
-
-    if math.abs(dx) < 1 and math.abs(dy) < 1 then return end
-
-    local smooth = math.max(1, AIM_SETTINGS.Smoothness)
-    local moveX = dx / smooth
-    local moveY = dy / smooth
-
-    -- prevent overshooting: never move more than the remaining distance
-    if math.abs(moveX) > math.abs(dx) then moveX = dx end
-    if math.abs(moveY) > math.abs(dy) then moveY = dy end
-
-    mousemoverel(moveX, moveY)
-end)
-
-
--- ══════════════════════════════════════════
---  RAYFIELD UI
--- ══════════════════════════════════════════
-local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
-
-local Window = Rayfield:CreateWindow({
-    Name = "Nova hub",
-    LoadingTitle = "This script is by the Nova team",
-    LoadingSubtitle = "please wait",
-    Theme = "Ocean",
-    DisableRayfieldPrompts = false,
-    DisableBuildWarnings = false,
-    ConfigurationSaving = { Enabled = false },
-    KeySystem = false,
-})
-
--- ── Visuals Tab ──
-local VisualsTab = Window:CreateTab("Visuals", 4483362458)
-
-VisualsTab:CreateToggle({ Name="Enable ESP",       CurrentValue=ESP_SETTINGS.Enabled,        Flag="ESP_Enabled",    Callback=function(v) ESP_SETTINGS.Enabled=v end })
-VisualsTab:CreateToggle({ Name="Show Box",          CurrentValue=ESP_SETTINGS.ShowBox,         Flag="ESP_Box",        Callback=function(v) ESP_SETTINGS.ShowBox=v end })
-VisualsTab:CreateDropdown({ Name="Box Type", Options={"2D","Corner Box Esp"}, CurrentOption={ESP_SETTINGS.BoxType}, Flag="ESP_BoxType", Callback=function(v) ESP_SETTINGS.BoxType=v[1] end })
-VisualsTab:CreateToggle({ Name="Use Team Color",    CurrentValue=ESP_SETTINGS.UseTeamColor,    Flag="ESP_TeamCol",    Callback=function(v) ESP_SETTINGS.UseTeamColor=v end })
-VisualsTab:CreateColorPicker({ Name="Box Color",    Color=ESP_SETTINGS.BoxColor,               Flag="ESP_BoxColor",   Callback=function(v) ESP_SETTINGS.BoxColor=v end })
-VisualsTab:CreateColorPicker({ Name="Box Outline",  Color=ESP_SETTINGS.BoxOutlineColor,        Flag="ESP_BoxOutline", Callback=function(v) ESP_SETTINGS.BoxOutlineColor=v end })
-VisualsTab:CreateToggle({ Name="Show Name",         CurrentValue=ESP_SETTINGS.ShowName,        Flag="ESP_Name",       Callback=function(v) ESP_SETTINGS.ShowName=v end })
-VisualsTab:CreateColorPicker({ Name="Name Color",   Color=ESP_SETTINGS.NameColor,              Flag="ESP_NameColor",  Callback=function(v) ESP_SETTINGS.NameColor=v end })
-VisualsTab:CreateToggle({ Name="Show Health",       CurrentValue=ESP_SETTINGS.ShowHealth,      Flag="ESP_Health",     Callback=function(v) ESP_SETTINGS.ShowHealth=v end })
-VisualsTab:CreateToggle({ Name="Show Distance",     CurrentValue=ESP_SETTINGS.ShowDistance,    Flag="ESP_Dist",       Callback=function(v) ESP_SETTINGS.ShowDistance=v end })
-VisualsTab:CreateToggle({ Name="Show Chams",        CurrentValue=ESP_SETTINGS.ShowChams,       Flag="ESP_Chams",      Callback=function(v)
-    ESP_SETTINGS.ShowChams = v
-    if not v then
-        for plr, e in pairs(cache) do
-            if e.highlight then pcall(function() e.highlight:Destroy() end) e.highlight = nil end
-        end
-    end
-end })
-
--- ── Skeleton & Tracer Tab ──
-local ExtrasTab = Window:CreateTab("Skeleton & Tracer", 4483362458)
-
-ExtrasTab:CreateToggle({ Name="Show Skeletons",     CurrentValue=ESP_SETTINGS.ShowSkeletons,   Flag="ESP_Skel",      Callback=function(v) ESP_SETTINGS.ShowSkeletons=v end })
-ExtrasTab:CreateToggle({ Name="Show Tracer",        CurrentValue=ESP_SETTINGS.ShowTracer,      Flag="ESP_Tracer",    Callback=function(v) ESP_SETTINGS.ShowTracer=v end })
-ExtrasTab:CreateDropdown({ Name="Tracer Origin", Options={"Bottom","Middle","Top"}, CurrentOption={ESP_SETTINGS.TracerPosition}, Flag="ESP_TracerPos", Callback=function(v) ESP_SETTINGS.TracerPosition=v[1] end })
-ExtrasTab:CreateColorPicker({ Name="Tracer Color",  Color=ESP_SETTINGS.TracerColor,            Flag="ESP_TracerCol", Callback=function(v) ESP_SETTINGS.TracerColor=v end })
-ExtrasTab:CreateSlider({ Name="Tracer Thickness", Range={1,5}, Increment=1, Suffix="px", CurrentValue=ESP_SETTINGS.TracerThickness, Flag="ESP_TracerThk", Callback=function(v) ESP_SETTINGS.TracerThickness=v end })
-
--- ── Aim Assist Tab ──
-local AimTab = Window:CreateTab("Aim Assist", 4483362458)
-
-AimTab:CreateToggle({ Name="Enable Aimbot",     CurrentValue=true,                         Flag="AIM_Enabled",   Callback=function(v) AIM_SETTINGS.Enabled=v end })
-AimTab:CreateDropdown({ Name="Aim Mode", Options={"Silent","LockOn"}, CurrentOption={AIM_SETTINGS.Mode}, Flag="AIM_Mode", Callback=function(v)
-    AIM_SETTINGS.Mode = v[1]
-    lockedTarget = nil
-    smoothDX = 0 smoothDY = 0
-end })
-AimTab:CreateSlider({ Name="FOV Radius",  Range={10,500},  Increment=5,   Suffix="px", CurrentValue=AIM_SETTINGS.FOV,            Flag="AIM_FOV",    Callback=function(v) AIM_SETTINGS.FOV=v end })
-AimTab:CreateSlider({ Name="Smoothness",  Range={1,20},    Increment=1,   Suffix="",   CurrentValue=AIM_SETTINGS.Smoothness,     Flag="AIM_Smooth", Callback=function(v) AIM_SETTINGS.Smoothness=v end })
-AimTab:CreateSlider({ Name="Max Speed",   Range={1,100},   Increment=1,   Suffix="px", CurrentValue=AIM_SETTINGS.MaxSpeed,       Flag="AIM_Speed",  Callback=function(v) AIM_SETTINGS.MaxSpeed=v end })
-AimTab:CreateSlider({ Name="Prediction",  Range={0,200},   Increment=1,   Suffix="",   CurrentValue=AIM_SETTINGS.Prediction*100, Flag="AIM_Pred",   Callback=function(v) AIM_SETTINGS.Prediction=v/100 end })
-AimTab:CreateDropdown({ Name="Target Part", Options={"Head","HumanoidRootPart","UpperTorso"}, CurrentOption={AIM_SETTINGS.TargetPart}, Flag="AIM_Part", Callback=function(v) AIM_SETTINGS.TargetPart=v[1] end })
-AimTab:CreateToggle({ Name="Show FOV Circle",       CurrentValue=AIM_SETTINGS.ShowFOV,         Flag="AIM_ShowFOV",   Callback=function(v) AIM_SETTINGS.ShowFOV=v end })
-AimTab:CreateColorPicker({ Name="FOV Color",        Color=AIM_SETTINGS.FOVColor,               Flag="AIM_FOVCol",    Callback=function(v) AIM_SETTINGS.FOVColor=v end })
-AimTab:CreateToggle({ Name="Team Check",            CurrentValue=AIM_SETTINGS.TeamCheck,       Flag="AIM_TeamChk",   Callback=function(v) AIM_SETTINGS.TeamCheck=v end })
-AimTab:CreateToggle({ Name="Visibility Check",      CurrentValue=AIM_SETTINGS.VisibilityCheck, Flag="AIM_VisChk",    Callback=function(v) AIM_SETTINGS.VisibilityCheck=v end })
-
--- ── Filters Tab ──
-local FiltersTab = Window:CreateTab("Filters", 4483362458)
-
-FiltersTab:CreateToggle({ Name="ESP Team Check",    CurrentValue=ESP_SETTINGS.TeamCheck,       Flag="ESP_TeamChk",   Callback=function(v) ESP_SETTINGS.TeamCheck=v end })
-FiltersTab:CreateToggle({ Name="ESP Wall Check",    CurrentValue=ESP_SETTINGS.WallCheck,       Flag="ESP_WallChk",   Callback=function(v) ESP_SETTINGS.WallCheck=v end })
-
--- ── Misc Tab ──
-local MiscTab = Window:CreateTab("Misc", 4483362458)
-
-MiscTab:CreateButton({
-    Name = "Rejoin Server",
-    Callback = function()
-        local TeleportService = game:GetService("TeleportService")
-        local placeId = game.PlaceId
-        local success, err = pcall(function()
-            TeleportService:Teleport(placeId, localPlayer)
-        end)
-        if not success then
-            Rayfield:Notify({ Title="Rejoin Failed try again.", Content=tostring(err), Duration=4, Image=4483362458 })
-        end
-    end,
-})
-
-Rayfield:Notify({
-    Title   = "Loaded have fun!",
-    Content = "Have fun using Nova hubs script!",
-    Duration= 5,
-    Image   = 4483362458,
-})
